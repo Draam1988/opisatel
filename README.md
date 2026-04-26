@@ -2,7 +2,7 @@
 
 Система автоматической генерации постов о прогрессе проекта для соло-разработчиков.
 
-**Как работает:** AI-редактор ведёт `devlog.md` при каждом коммите → n8n по расписанию генерирует черновик поста → черновик приходит в Telegram.
+**Как работает:** AI-редактор ведёт `devlog.md` при каждом коммите → Vercel Cron по расписанию генерирует черновик поста → черновик приходит в Telegram.
 
 ---
 
@@ -13,7 +13,7 @@
   skill/              → скилл-файлы для AI-редакторов
   opisatel-app/       → Next.js Mini App (деплой на Vercel)
   supabase/           → SQL-миграции
-  n8n/                → воркфлоуы для n8n
+  n8n/                → архив воркфлоуов (не используется)
 ```
 
 ---
@@ -40,7 +40,6 @@ bash skill/install-skill.sh
 2. Открой **SQL Editor** → запусти `supabase/migrations/001_initial_schema.sql`
 3. Запусти `supabase/migrations/002_limits_helpers.sql`
 4. Из **Settings → API** скопируй: `Project URL`, `anon key`, `service_role key`
-5. Из **Settings → Database** скопируй пароль для n8n
 
 ### 4. Задеплой Mini App на Vercel
 
@@ -57,6 +56,9 @@ cp .env.example .env.local
 3. Добавь все переменные из `.env.example` в настройках проекта
 4. После деплоя скопируй URL (например `https://opisatel.vercel.app`)
 
+Cron-задача (`/api/cron`) запускается автоматически раз в час через Vercel Cron.
+На Hobby-плане Vercel доступен 1 cron — этого достаточно для MVP.
+
 ### 5. Зарегистрируй Telegram webhook
 
 ```bash
@@ -67,23 +69,6 @@ curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
     "secret_token": "<TELEGRAM_SECRET_TOKEN>"
   }'
 ```
-
-### 6. Настрой n8n
-
-1. Установи [n8n](https://n8n.io) на своём сервере (Docker рекомендуется):
-   ```bash
-   docker run -d --name n8n -p 5678:5678 \
-     -e ENCRYPTION_KEY=your_key \
-     -e N8N_BASIC_AUTH_ACTIVE=true \
-     -e N8N_BASIC_AUTH_USER=admin \
-     -e N8N_BASIC_AUTH_PASSWORD=password \
-     -v n8n_data:/home/node/.n8n \
-     n8nio/n8n
-   ```
-2. Импортируй воркфлоуы из `n8n/opisatel-cron.json` и `n8n/opisatel-manual.json`
-3. Настрой credentials и переменные окружения — см. [n8n/README.md](n8n/README.md)
-4. Скопируй webhook URL и добавь в `.env.local` как `N8N_WEBHOOK_URL`
-5. Активируй оба воркфлоуа
 
 ---
 
@@ -98,8 +83,8 @@ curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Settings → API |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Settings → API |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API |
-| `N8N_WEBHOOK_URL` | n8n → Webhook Trigger → Production URL |
-| `N8N_API_KEY` | Придумай сам, укажи и в n8n |
+| `OPENROUTER_API_KEY` | openrouter.ai/keys |
+| `CRON_SECRET` | Любая случайная строка (Vercel подставляет автоматически) |
 | `ENCRYPTION_KEY` | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `NEXT_PUBLIC_APP_URL` | URL задеплоенного Mini App |
 
@@ -132,13 +117,18 @@ ngrok http 3000
 # Зарегистрируй https://<subdomain>.ngrok.io/api/telegram/webhook
 ```
 
+Для локального тестирования cron:
+```bash
+curl -H "Authorization: Bearer <CRON_SECRET>" http://localhost:3000/api/cron
+```
+
 ---
 
 ## Технологии
 
 - **Mini App:** Next.js 14, TypeScript, Tailwind CSS
 - **База данных:** Supabase (PostgreSQL)
-- **Автоматизация:** n8n (self-hosted)
+- **Автоматизация:** Vercel Cron Jobs
 - **AI:** OpenRouter API
 - **Деплой:** Vercel
 - **Интерфейс:** Telegram Mini App + Bot API

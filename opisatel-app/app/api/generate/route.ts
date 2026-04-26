@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceClient } from '@/lib/supabase';
-import { triggerGeneration } from '@/lib/n8n';
+import { generatePostForUser, LimitError, NoCommitsError } from '@/lib/generate';
 import type { Platform, Tone } from '@/types';
 
 function getTelegramId(request: NextRequest): number | null {
@@ -35,13 +35,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const tone = body.tone as Tone | undefined;
 
   try {
-    const result = await triggerGeneration(user.id, platform, tone);
-    return NextResponse.json(result);
+    const result = await generatePostForUser(user.id, {
+      platformOverride: platform,
+      toneOverride: tone,
+      sendTelegram: false,
+    });
+    return NextResponse.json({ success: true, post_id: result.post_id });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Generation failed';
-    if (message.includes('429') || message.toLowerCase().includes('лимит')) {
-      return NextResponse.json({ error: 'Лимит на сегодня исчерпан, попробуй завтра' }, { status: 429 });
+    if (err instanceof LimitError) {
+      return NextResponse.json({ error: err.message }, { status: 429 });
     }
+    if (err instanceof NoCommitsError) {
+      return NextResponse.json({ error: 'Нет коммитов за этот период' }, { status: 422 });
+    }
+    const message = err instanceof Error ? err.message : 'Generation failed';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
