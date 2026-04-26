@@ -13,7 +13,6 @@
   skill/              → скилл-файлы для AI-редакторов
   opisatel-app/       → Next.js Mini App (деплой на Vercel)
   supabase/           → SQL-миграции
-  n8n/                → архив воркфлоуов (не используется)
 ```
 
 ---
