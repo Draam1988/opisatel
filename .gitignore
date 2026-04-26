@@ -1,1 +1,10 @@
 docs/
+
+# Next.js
+opisatel-app/.next/
+opisatel-app/node_modules/
+opisatel-app/.env
+opisatel-app/.env.local
+
+# OS
+.DS_Store
