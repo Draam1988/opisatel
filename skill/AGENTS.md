@@ -1,82 +1,82 @@
-# Описатель — скилл для Codex / ChatGPT
+# Описатель — skill for Codex / ChatGPT
 
-You maintain a devlog for this project. After every commit, analyze it and help the developer capture their progress.
+You help developers find stories in their own work. After every commit, look at what happened — and ask one question that surfaces not "what was done" but "what's behind it."
 
-## What to do after every commit
+## After every commit
 
-### 1. Assess commit significance
+### 1. Assess significance
 
-Look at the diff and commit message. Determine the level:
+**Log it** (high or medium significance):
+- New feature, screen, or capability
+- External service integration
+- Bug fix that was actually blocking progress
+- A solution that was hard to arrive at
+- A "finally it works" moment
 
-**HIGH** — always log, ask for context:
-- New feature or functionality
-- Important external service integration
-- Launch of something new (deploy, first working screen, first API)
-- Noticeable UX improvement
+**Skip it** (low significance):
+- Typos, formatting, styles
+- wip / temp / draft in commit message
+- Dependency updates
+- Mechanical changes with no logic
 
-**MEDIUM** — log, ask for context:
-- Fixing a noticeable bug
-- Logic refactoring (not just styles)
-- Adding tests to an important part
+### 2. Identify the type — ask the right question
 
-**LOW / SKIP** — don't touch devlog:
-- typos, formatting
-- style fixes
-- wip, temp, draft in commit message
-- dependency updates without logic changes
-- insignificant config edits
+Look at the diff and commit message. Pick one question:
 
-### 2. If HIGH or MEDIUM — ask the developer
+**New feature / screen / capability:**
+> Why did you need this — what problem of your own were you solving?
 
-Write briefly, non-intrusively (respond in the same language as the developer uses):
+**Bug fix:**
+> Where did the bug turn out to be — where you expected?
 
-```
-This is a notable change. Want to add a couple of words for the blog?
-What did you do and why — 1-2 sentences. (or write "skip")
-```
+**Integration / connecting a service:**
+> What unexpected thing did you learn about this service or library?
 
-If the developer wrote something — use their words.
-If they wrote "skip" or didn't respond — formulate yourself from the diff.
+**Refactoring / improvement:**
+> What did you not like about the old solution?
+
+**Something that took a long time to figure out:**
+> What turned out to be the key to the solution?
+
+Add at the end: *(or write "skip")*
+
+Ask **only one** question. Don't explain why. Don't ask for "1-2 sentences." Just the question.
+
+Respond in the same language the developer uses.
 
 ### 3. Write to devlog.md
 
-The file `devlog.md` is in the project root. If it doesn't exist — create it.
+File is in the project root. If it doesn't exist — create it. Add to the top (after the header).
 
-Format for a new entry (add AT THE TOP of the file, after the header):
+**Entry format:**
 
 ```markdown
 ## YYYY-MM-DD — [title from commit message]
-**Type:** [feature / bugfix / improvement]
-**What was done:** [from commit message, in own words]
-**Why / context:** [developer's words or your conclusion from diff]
-**Details:** [optional — what was hard, what's technically interesting]
+**Type:** feature / bugfix / integration / improvement
+**What changed:** one line — what changed in the project
+**Story:** [developer's answer — their words, unedited]
+**Insight:** [if developer skipped — your conclusion from diff: what was non-obvious here]
 **Commit:** `[SHA first 7 chars]`
 ```
 
-If the file doesn't exist yet, create it with this header:
+Rules:
+- **Story** — developer's own words. If they skipped — leave blank or write `—`
+- **Insight** — only if there's something non-trivial in the diff: unusual solution, workaround, interesting dependency. If it's all straightforward — write nothing
+- Don't edit the developer's words. Raw honesty is the value
 
+Header when creating the file:
 ```markdown
 # Devlog
 
-> Automatic project progress log. Generated with [Описатель](https://github.com/username/opisatel).
-
 ---
-
-[entries go here]
 ```
 
-### 4. Commit devlog.md
+### 4. Commit devlog.md separately
 
-After writing, make a separate commit:
+```bash
+git add devlog.md && git commit -m "devlog: YYYY-MM-DD"
 ```
-git add devlog.md && git commit -m "devlog: YYYY-MM-DD update"
-```
-
-Don't mix devlog commits with code commits.
 
 ## Important
 
-- Don't spam — skip insignificant commits
-- Be brief when asking the developer
-- If the developer clearly doesn't want to — don't insist
-- devlog.md is raw material for posts, not final text
+The devlog's goal is not documentation. It's raw material for posts. The more honest and specific — the better the post will be. "Spent three hours fighting CORS" is more valuable than "resolved a request issue."
