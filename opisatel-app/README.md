@@ -39,6 +39,36 @@ Developers ship things constantly but rarely talk about it. Not because they hav
 - Generation limits: 3 per day per project, 15 per month per account
 - Duplicate repo protection: same repo can only be connected to one project
 
+## Editor skill (optional but recommended)
+
+The `skill/` folder contains an AI assistant for your code editor that closes the loop:
+
+```
+commit → editor asks one question → you answer → devlog.md → Opisatel generates a richer post
+```
+
+Instead of generating posts from dry commit messages alone, Opisatel uses your own words from the devlog as the primary source.
+
+### Install
+
+```bash
+cd your-project
+bash /path/to/opisatel/opisatel-app/skill/install-skill.sh
+```
+
+Or manually copy the file for your editor:
+
+| Editor | File |
+|--------|------|
+| Claude Code | `skill/CLAUDE.md` → your project root |
+| Cursor | `skill/cursor-rules.mdc` → `.cursor/rules/opisatel.mdc` |
+| Windsurf | `skill/windsurfrules.md` → `.windsurf/rules/opisatel.md` |
+| Codex | `skill/AGENTS.md` → your project root |
+
+After each significant commit the AI will ask **one question** to pull out the story behind the work — not what you did, but why it mattered.
+
+---
+
 ## Self-hosting
 
 ### 1. Clone and install
