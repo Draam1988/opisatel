@@ -1,27 +1,30 @@
 export interface User {
   id: string;
   telegram_id: number;
-  github_token: string | null;
-  github_repo: string | null;
   created_at: string;
   is_active: boolean;
 }
 
-export interface Settings {
+export interface Publisher {
   id: string;
   user_id: string;
+  name: string;
+  github_token: string | null;
+  github_repo: string | null;
   platform: Platform;
   tone: Tone;
   post_length: PostLength;
   cron_schedule: string;
   is_cron_enabled: boolean;
   author_style: string | null;
-  updated_at: string;
+  is_active: boolean;
+  created_at: string;
 }
 
 export interface Post {
   id: string;
   user_id: string;
+  publisher_id: string | null;
   content: string;
   platform: Platform;
   source_commits: CommitRef[];
@@ -33,6 +36,7 @@ export interface Post {
 export interface UsageLog {
   id: string;
   user_id: string;
+  publisher_id: string | null;
   generated_at: string;
   model: string | null;
   tokens_used: number | null;
@@ -83,6 +87,8 @@ export interface TelegramUpdate {
 export interface GenerateRequest {
   platform?: Platform;
   tone?: Tone;
+  regenerate?: boolean;
+  extra_context?: string;
 }
 
 export interface GenerateResponse {

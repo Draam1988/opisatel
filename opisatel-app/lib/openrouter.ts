@@ -16,9 +16,11 @@ const COST_PER_TOKEN: Record<string, { input: number; output: number }> = {
   'openai/gpt-4o-mini': { input: 0.00000015, output: 0.0000006 },
   'openai/gpt-4o': { input: 0.000005, output: 0.000015 },
   'anthropic/claude-3-haiku': { input: 0.00000025, output: 0.00000125 },
+  'anthropic/claude-3-5-haiku': { input: 0.0000008, output: 0.000004 },
+  'anthropic/claude-3-5-haiku-20241022': { input: 0.0000008, output: 0.000004 },
 };
 
-const DEFAULT_MODEL = 'openai/gpt-4o-mini';
+const DEFAULT_MODEL = 'anthropic/claude-3-5-haiku';
 
 export async function complete(messages: ChatMessage[], maxTokens = 1000): Promise<CompletionResult> {
   if (!OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY not set');

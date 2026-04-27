@@ -5,13 +5,8 @@ import { useRouter } from 'next/navigation';
 
 declare global {
   interface Window {
-    Telegram?: { WebApp: TelegramWebApp };
+    Telegram?: { WebApp: { ready: () => void; initData: string } };
   }
-}
-
-interface TelegramWebApp {
-  ready: () => void;
-  initData: string;
 }
 
 export default function RootPage() {
@@ -22,15 +17,15 @@ export default function RootPage() {
     if (!tg) return;
     tg.ready();
 
-    fetch('/api/user', {
+    fetch('/api/publishers', {
       headers: { 'x-telegram-init-data': tg.initData },
     })
       .then((res) => res.json())
       .then((data) => {
-        if (data.error || !data.user?.github_repo) {
-          router.replace('/onboarding');
+        if (Array.isArray(data) && data.length > 0) {
+          router.replace('/publishers');
         } else {
-          router.replace('/history');
+          router.replace('/onboarding');
         }
       })
       .catch(() => router.replace('/onboarding'));

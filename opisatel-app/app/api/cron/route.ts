@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceClient } from '@/lib/supabase';
-import { generatePostForUser, LimitError, NoCommitsError } from '@/lib/generate';
+import { generatePostForPublisher, notifyNoCommits, LimitError, NoCommitsError } from '@/lib/generate';
 import type { Platform, Tone } from '@/types';
 
-// Vercel sets this automatically — used to protect the cron endpoint
 const CRON_SECRET = process.env.CRON_SECRET;
 
-export const maxDuration = 300; // 5 min max (requires Vercel Pro)
+export const maxDuration = 300;
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  // Verify the request is from Vercel Cron
   const authHeader = request.headers.get('authorization');
   if (CRON_SECRET && authHeader !== `Bearer ${CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -17,51 +15,43 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const db = getServiceClient();
 
-  const { data: users, error } = await db
-    .from('users')
-    .select(`
-      id,
-      settings (
-        platform,
-        tone,
-        post_length,
-        cron_schedule,
-        is_cron_enabled
-      )
-    `)
-    .eq('is_active', true);
+  const { data: publishers, error } = await db
+    .from('publishers')
+    .select('id, name, platform, tone, cron_schedule, is_cron_enabled, users!inner(id, telegram_id, is_active)')
+    .eq('is_active', true)
+    .eq('is_cron_enabled', true);
 
   if (error) {
-    console.error('Cron: failed to load users', error.message);
+    console.error('Cron: failed to load publishers', error.message);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
   const now = new Date();
-  const results: Array<{ user_id: string; status: string; error?: string }> = [];
+  const results: Array<{ publisher_id: string; status: string; error?: string }> = [];
 
-  for (const user of users ?? []) {
-    const settings = Array.isArray(user.settings) ? user.settings[0] : user.settings;
-
-    if (!settings?.is_cron_enabled) continue;
-    if (!cronMatchesNow(settings.cron_schedule, now)) continue;
+  for (const pub of publishers ?? []) {
+    const user = Array.isArray(pub.users) ? pub.users[0] : pub.users;
+    if (!user?.is_active) continue;
+    if (!cronMatchesNow(pub.cron_schedule, now)) continue;
 
     try {
-      await generatePostForUser(user.id, {
-        platformOverride: settings.platform as Platform,
-        toneOverride: settings.tone as Tone,
+      await generatePostForPublisher(pub.id, {
+        platformOverride: pub.platform as Platform,
+        toneOverride: pub.tone as Tone,
         sendTelegram: true,
       });
-      results.push({ user_id: user.id, status: 'generated' });
+      results.push({ publisher_id: pub.id, status: 'generated' });
     } catch (err) {
       if (err instanceof NoCommitsError) {
-        results.push({ user_id: user.id, status: 'skipped_no_commits' });
+        // Notify user that there was nothing to post
+        await notifyNoCommits(pub.id, pub.name, user.telegram_id).catch(() => {});
+        results.push({ publisher_id: pub.id, status: 'skipped_no_commits' });
       } else if (err instanceof LimitError) {
-        results.push({ user_id: user.id, status: 'skipped_limit' });
+        results.push({ publisher_id: pub.id, status: 'skipped_limit' });
       } else {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error(`Cron: failed for user ${user.id}:`, msg);
-        results.push({ user_id: user.id, status: 'error', error: msg });
-        // Continue with next user — don't let one failure block others
+        console.error(`Cron: failed for publisher ${pub.id}:`, msg);
+        results.push({ publisher_id: pub.id, status: 'error', error: msg });
       }
     }
   }
@@ -70,35 +60,23 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   return NextResponse.json({ ok: true, processed: results.length, results });
 }
 
-// ─────────────────────────────────────────
-// Cron schedule matching
-// ─────────────────────────────────────────
-// Supports: "minute hour * * dow" where dow can be:
-//   *     = every day
-//   1     = every Monday
-//   1/2   = every other Monday (by ISO week parity)
-
 function cronMatchesNow(cronExpr: string, now: Date): boolean {
   const parts = cronExpr.trim().split(/\s+/);
   if (parts.length < 5) return false;
 
   const [cronMin, cronHour, , , cronDow] = parts;
-
   const minute = now.getUTCMinutes();
   const hour = now.getUTCHours();
-  const dow = now.getUTCDay(); // 0 = Sunday, 1 = Monday...
+  const dow = now.getUTCDay();
 
   if (cronMin !== '*' && parseInt(cronMin) !== minute) return false;
   if (cronHour !== '*' && parseInt(cronHour) !== hour) return false;
-
   if (cronDow === '*') return true;
 
   if (cronDow.includes('/')) {
     const [base, step] = cronDow.split('/').map(Number);
     if (dow !== base) return false;
-    // Use ISO week number parity
-    const isoWeek = getISOWeek(now);
-    return isoWeek % step === 0;
+    return getISOWeek(now) % step === 0;
   }
 
   return parseInt(cronDow) === dow;

@@ -11,9 +11,6 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? '';
 // Prompt building
 // ─────────────────────────────────────────
 
-// The interesting part of any dev work is the gap between expectation and reality.
-// Prompts are built to surface that gap, not summarise a changelog.
-
 const SYSTEM_BASE = `Ты помогаешь соло-разработчику находить историю в своей работе и рассказывать о ней.
 
 Твоя задача — не пересказывать что было сделано. Changelog никому не интересен.
@@ -79,8 +76,10 @@ function buildPrompt(params: {
   commits: Array<{ sha: string; message: string; date: string }>;
   devlog: string | null;
   recentPosts: Post[];
+  extraContext?: string | null;
+  previousContent?: string | null;
 }): { system: string; user: string } {
-  const { platform, tone, postLength, authorStyle, commits, devlog, recentPosts } = params;
+  const { platform, tone, postLength, authorStyle, commits, devlog, recentPosts, extraContext, previousContent } = params;
 
   const system = [
     SYSTEM_BASE,
@@ -92,7 +91,6 @@ function buildPrompt(params: {
     .filter(Boolean)
     .join('\n');
 
-  // Build user message — devlog first because it contains the human voice
   const parts: string[] = [];
 
   if (devlog) {
@@ -111,6 +109,14 @@ function buildPrompt(params: {
     parts.push(`ПРЕДЫДУЩИЕ ПОСТЫ (не повторяй эти темы и формулировки):\n${recent}`);
   }
 
+  if (previousContent) {
+    parts.push(`ПРЕДЫДУЩАЯ ВЕРСИЯ (найди другой угол, не повторяй этот текст):\n${previousContent.slice(0, 600)}`);
+  }
+
+  if (extraContext) {
+    parts.push(`ДОПОЛНЕНИЕ ОТ АВТОРА (используй как ключевой контекст для поста):\n${extraContext}`);
+  }
+
   parts.push('Напиши пост.');
 
   return { system, user: parts.join('\n\n') };
@@ -122,9 +128,12 @@ function buildPrompt(params: {
 
 export type LimitStatus = 'ok' | 'daily_limit' | 'monthly_limit';
 
-export async function checkLimits(userId: string): Promise<LimitStatus> {
+export async function checkLimits(userId: string, publisherId?: string): Promise<LimitStatus> {
   const db = getServiceClient();
-  const { data, error } = await db.rpc('check_generation_limits', { p_user_id: userId });
+  const { data, error } = await db.rpc('check_generation_limits', {
+    p_user_id: userId,
+    p_publisher_id: publisherId ?? null,
+  });
   if (error) throw new Error(`Limit check failed: ${error.message}`);
   return (data as LimitStatus) ?? 'ok';
 }
@@ -136,91 +145,110 @@ export async function checkLimits(userId: string): Promise<LimitStatus> {
 export interface GenerateOptions {
   platformOverride?: Platform;
   toneOverride?: Tone;
-  sendTelegram?: boolean; // true for cron, false for manual
+  sendTelegram?: boolean;
+  regenerate?: boolean;
+  extraContext?: string;
 }
 
 export interface GenerateResult {
   post_id: string;
 }
 
-export async function generatePostForUser(
-  userId: string,
+type PublisherRow = {
+  id: string;
+  name: string;
+  github_token: string | null;
+  github_repo: string | null;
+  platform: string;
+  tone: string;
+  post_length: string;
+  author_style: string | null;
+  users: { id: string; telegram_id: number; is_active: boolean };
+};
+
+export async function generatePostForPublisher(
+  publisherId: string,
   options: GenerateOptions = {}
 ): Promise<GenerateResult> {
-  const { platformOverride, toneOverride, sendTelegram = false } = options;
+  const { platformOverride, toneOverride, sendTelegram = false, regenerate = false, extraContext } = options;
   const db = getServiceClient();
 
-  // 1. Load user + settings
-  const { data: user, error: userErr } = await db
-    .from('users')
-    .select('id, telegram_id, github_token, github_repo, is_active')
-    .eq('id', userId)
+  // 1. Load publisher + user
+  const { data: publisher, error: pubErr } = await db
+    .from('publishers')
+    .select('id, name, github_token, github_repo, platform, tone, post_length, author_style, users!inner(id, telegram_id, is_active)')
+    .eq('id', publisherId)
+    .eq('is_active', true)
     .single();
 
-  if (userErr || !user) throw new Error('User not found');
-  if (!user.is_active) throw new Error('User is not active');
-  if (!user.github_token || !user.github_repo) throw new Error('GitHub not configured');
+  if (pubErr || !publisher) throw new Error('Publisher not found');
 
-  const { data: settings } = await db
-    .from('settings')
-    .select('*')
-    .eq('user_id', userId)
-    .single();
+  const pub = publisher as unknown as PublisherRow;
+  if (!pub.users.is_active) throw new Error('User is not active');
+  if (!pub.github_token || !pub.github_repo) throw new Error('GitHub not configured');
 
-  const platform: Platform = platformOverride ?? settings?.platform ?? 'text';
-  const tone: Tone = toneOverride ?? settings?.tone ?? 'popular';
-  const postLength: PostLength = settings?.post_length ?? 'medium';
-  const authorStyle: string | null = settings?.author_style ?? null;
+  const userId = pub.users.id;
+  const telegramId = pub.users.telegram_id;
+
+  const platform: Platform = platformOverride ?? pub.platform as Platform ?? 'text';
+  const tone: Tone = toneOverride ?? pub.tone as Tone ?? 'popular';
+  const postLength: PostLength = pub.post_length as PostLength ?? 'medium';
+  const authorStyle: string | null = pub.author_style ?? null;
 
   // 2. Check limits
-  const limitStatus = await checkLimits(userId);
+  const limitStatus = await checkLimits(userId, publisherId);
   if (limitStatus === 'daily_limit') throw new LimitError('Лимит на сегодня исчерпан, попробуй завтра');
   if (limitStatus === 'monthly_limit') throw new LimitError('Месячный лимит исчерпан');
 
-  // 3. Determine period (since last post)
+  // 3. Determine period
   const { data: lastPostRow } = await db
     .from('posts')
-    .select('created_at')
-    .eq('user_id', userId)
+    .select('created_at, content, source_commits')
+    .eq('publisher_id', publisherId)
     .order('created_at', { ascending: false })
     .limit(1)
     .single();
 
-  const since = lastPostRow?.created_at
-    ? new Date(lastPostRow.created_at)
-    : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  let since: Date;
+  let previousContent: string | null = null;
+  let fixedCommits: Array<{ sha: string; message: string; date: string }> | null = null;
+
+  if (regenerate && lastPostRow) {
+    // Reuse same commits, find new angle
+    previousContent = lastPostRow.content as string;
+    fixedCommits = lastPostRow.source_commits as Array<{ sha: string; message: string; date: string }>;
+    since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // wide window for context
+  } else {
+    since = lastPostRow?.created_at
+      ? new Date(lastPostRow.created_at as string)
+      : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  }
+
   const until = new Date();
 
-  // 4. Decrypt token and fetch GitHub data
-  const token = decrypt(user.github_token);
+  // 4. Decrypt token and fetch data
+  const token = decrypt(pub.github_token);
 
-  const [commits, devlog, recentPostsResult] = await Promise.all([
-    getCommits(token, user.github_repo, since, until),
-    getDevlog(token, user.github_repo),
-    db
-      .from('posts')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(3),
+  const [devlog, recentPostsResult, fetchedCommits] = await Promise.all([
+    getDevlog(token, pub.github_repo),
+    db.from('posts').select('*').eq('publisher_id', publisherId).order('created_at', { ascending: false }).limit(3),
+    fixedCommits ? Promise.resolve(fixedCommits) : getCommits(token, pub.github_repo, since, until),
   ]);
 
+  const commits = fetchedCommits as Array<{ sha: string; message: string; date: string }>;
   const recentPosts = (recentPostsResult.data ?? []) as Post[];
 
-  // 5. Skip silently if no commits
-  if (commits.length === 0) {
+  // 5. No commits — skip (only for fresh generation, not regen)
+  if (!regenerate && commits.length === 0) {
     throw new NoCommitsError('No commits in period');
   }
 
   // 6. Build prompt and generate
   const { system, user: userPrompt } = buildPrompt({
-    platform,
-    tone,
-    postLength,
-    authorStyle,
-    commits,
-    devlog,
-    recentPosts,
+    platform, tone, postLength, authorStyle,
+    commits, devlog, recentPosts,
+    extraContext: extraContext ?? null,
+    previousContent,
   });
 
   let completion;
@@ -230,7 +258,7 @@ export async function generatePostForUser(
       { role: 'user', content: userPrompt },
     ]);
   } catch (err) {
-    await logUsage(db, userId, null, 0, 0, 'error', String(err));
+    await logUsage(db, userId, publisherId, null, 0, 0, 'error', String(err));
     throw err;
   }
 
@@ -239,6 +267,7 @@ export async function generatePostForUser(
     .from('posts')
     .insert({
       user_id: userId,
+      publisher_id: publisherId,
       content: completion.content,
       platform,
       source_commits: commits,
@@ -251,31 +280,32 @@ export async function generatePostForUser(
   if (saveErr || !savedPost) throw new Error(`Failed to save post: ${saveErr?.message}`);
 
   // 8. Log usage
-  await logUsage(
-    db,
-    userId,
-    completion.model,
-    completion.tokens_used,
-    completion.cost_usd,
-    'success',
-    null
-  );
+  await logUsage(db, userId, publisherId, completion.model, completion.tokens_used, completion.cost_usd, 'success', null);
 
-  // 9. Send Telegram notification (cron only)
+  // 9. Send Telegram notification
   if (sendTelegram) {
-    const preview = completion.content.slice(0, 200);
-    const ellipsis = completion.content.length > 200 ? '...' : '';
+    const preview = completion.content.slice(0, 600);
+    const ellipsis = completion.content.length > 600 ? '...' : '';
     const count = commits.length;
     const word = count === 1 ? 'коммит' : count < 5 ? 'коммита' : 'коммитов';
+    const label = regenerate ? '🔄 Перегенерировано!' : '📝 Черновик готов!';
 
     await sendMessage(
-      user.telegram_id,
-      `📝 <b>Черновик готов!</b>\n\nЗа период: ${count} ${word}\n\n${preview}${ellipsis}`,
-      miniAppButton('📋 Открыть и скопировать', `${APP_URL}/history`)
-    ).catch(() => {}); // Don't fail generation if Telegram send fails
+      telegramId,
+      `${label} <b>${pub.name}</b>\n\nЗа период: ${count} ${word}\n\n${preview}${ellipsis}`,
+      miniAppButton('📋 Открыть пост', `${APP_URL}/publishers/${publisherId}`)
+    ).catch(() => {});
   }
 
   return { post_id: savedPost.id };
+}
+
+export async function notifyNoCommits(publisherId: string, publisherName: string, telegramId: number): Promise<void> {
+  await sendMessage(
+    telegramId,
+    `ℹ️ <b>${publisherName}</b>\n\nСвежих коммитов не найдено — пост не создан.`,
+    miniAppButton('Открыть проект', `${APP_URL}/publishers/${publisherId}`)
+  ).catch(() => {});
 }
 
 // ─────────────────────────────────────────
@@ -285,6 +315,7 @@ export async function generatePostForUser(
 async function logUsage(
   db: ReturnType<typeof getServiceClient>,
   userId: string,
+  publisherId: string,
   model: string | null,
   tokensUsed: number,
   costUsd: number,
@@ -293,6 +324,7 @@ async function logUsage(
 ) {
   await db.from('usage_log').insert({
     user_id: userId,
+    publisher_id: publisherId,
     model,
     tokens_used: tokensUsed,
     cost_usd: costUsd,

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const PROTECTED_API_PATHS = ['/api/user', '/api/posts', '/api/generate'];
+const PROTECTED_API_PATHS = [
+  '/api/publishers',
+  '/api/user',
+  '/api/posts',
+  '/api/generate',
+];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -8,12 +13,9 @@ export async function middleware(request: NextRequest) {
   const isProtectedApi = PROTECTED_API_PATHS.some((p) => pathname.startsWith(p));
   if (!isProtectedApi) return NextResponse.next();
 
-  if (process.env.NODE_ENV === 'development') {
-    return NextResponse.next();
-  }
+  if (process.env.NODE_ENV === 'development') return NextResponse.next();
 
   const initData = request.headers.get('x-telegram-init-data');
-
   if (!initData) {
     return NextResponse.json({ error: 'Missing Telegram initData' }, { status: 401 });
   }
@@ -63,5 +65,5 @@ async function validateInitData(initData: string): Promise<boolean> {
 }
 
 export const config = {
-  matcher: ['/api/user/:path*', '/api/posts/:path*', '/api/generate/:path*'],
+  matcher: ['/api/publishers/:path*', '/api/user/:path*', '/api/posts/:path*', '/api/generate/:path*'],
 };
