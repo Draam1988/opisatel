@@ -1,36 +1,101 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Описатель / Opisatel
 
-## Getting Started
+> Telegram Mini App that turns your GitHub commits into story-driven posts — not changelogs.
 
-First, run the development server:
+![Next.js](https://img.shields.io/badge/Next.js-16-black)
+![Vercel](https://img.shields.io/badge/Deployed-Vercel-black)
+![Supabase](https://img.shields.io/badge/DB-Supabase-green)
+
+## The problem
+
+Developers ship things constantly but rarely talk about it. Not because they have nothing to say — they just don't notice what's interesting about their own work. And writing "fixed bug in auth module" as a post helps nobody.
+
+## What it does
+
+1. Connect your GitHub repo + token
+2. Opisatel reads your commits on a schedule (or on demand)
+3. Claude AI finds the *story* in your commits — the insight, the unexpected twist, the real problem being solved
+4. You get a draft post in Telegram
+5. Copy and publish yourself — no auto-posting
+
+**Serial mode:** each post continues the story of the previous one, like episodes of a show.
+
+## Stack
+
+- **Next.js 16** (App Router) on Vercel
+- **Supabase** — Postgres + RLS
+- **Telegram Mini App + Bot API**
+- **OpenRouter** → Claude Haiku (claude-3-5-haiku)
+- **Vercel Cron** for scheduled generation
+
+## Features
+
+- Multi-project: one account → multiple repos
+- Smart commit tracking: never reuse already-processed commits
+- Serial mode: narrative continuity between posts
+- Platforms: Twitter/X, LinkedIn, Telegram, Habr, plain text
+- Tones: technical, plain language, personal diary
+- Post history with delete
+- Daily limit per project, monthly limit per account
+
+## Self-hosting
+
+### 1. Clone and install
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/Draam1988/opisatel
+cd opisatel/opisatel-app
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Environment variables
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cp .env.example .env.local
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Fill in `.env.local`:
 
-## Learn More
+```env
+NEXT_PUBLIC_APP_URL=https://your-app.vercel.app
 
-To learn more about Next.js, take a look at the following resources:
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Telegram
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_BOT_SECRET=
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+# Encryption key for GitHub tokens (32 chars)
+ENCRYPTION_KEY=
 
-## Deploy on Vercel
+# OpenRouter
+OPENROUTER_API_KEY=
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 3. Database
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Run migrations in Supabase SQL Editor in order:
+- `supabase/migrations/001_initial_schema.sql`
+- `supabase/migrations/002_limits_helpers.sql`
+- `supabase/migrations/003_publishers.sql`
+- `supabase/migrations/004_smart_commits.sql`
+- `supabase/migrations/005_serial_mode.sql`
+- `supabase/migrations/006_unique_repo_per_user.sql`
+
+### 4. Deploy
+
+```bash
+npx vercel --prod
+```
+
+Set your Telegram bot webhook:
+```
+https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://your-app.vercel.app/api/telegram/webhook&secret_token=<SECRET>
+```
+
+## License
+
+MIT
