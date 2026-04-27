@@ -29,7 +29,7 @@ export async function complete(messages: ChatMessage[], maxTokens = 1000): Promi
       Authorization: `Bearer ${OPENROUTER_API_KEY}`,
       'Content-Type': 'application/json',
       'HTTP-Referer': 'https://opisatel.app',
-      'X-Title': 'Описатель',
+      'X-Title': 'Opisatel',
     },
     body: JSON.stringify({
       model: DEFAULT_MODEL,

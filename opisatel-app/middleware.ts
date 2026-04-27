@@ -1,36 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createHmac } from 'crypto';
 
-// Pages that require Telegram initData validation
-const PROTECTED_PATHS = ['/onboarding', '/generate', '/history', '/settings'];
+const PROTECTED_API_PATHS = ['/api/user', '/api/posts', '/api/generate'];
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const isProtected = PROTECTED_PATHS.some((p) => pathname.startsWith(p));
-  if (!isProtected) return NextResponse.next();
+  const isProtectedApi = PROTECTED_API_PATHS.some((p) => pathname.startsWith(p));
+  if (!isProtectedApi) return NextResponse.next();
 
-  // During development, skip validation
   if (process.env.NODE_ENV === 'development') {
     return NextResponse.next();
   }
 
-  const initData = request.headers.get('x-telegram-init-data') ||
-    request.nextUrl.searchParams.get('initData');
+  const initData = request.headers.get('x-telegram-init-data');
 
   if (!initData) {
     return NextResponse.json({ error: 'Missing Telegram initData' }, { status: 401 });
   }
 
-  if (!validateInitData(initData)) {
+  const valid = await validateInitData(initData);
+  if (!valid) {
     return NextResponse.json({ error: 'Invalid Telegram initData' }, { status: 401 });
   }
 
   return NextResponse.next();
 }
 
-function validateInitData(initData: string): boolean {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN!;
+async function validateInitData(initData: string): Promise<boolean> {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return false;
+
   const params = new URLSearchParams(initData);
   const hash = params.get('hash');
   if (!hash) return false;
@@ -42,12 +41,27 @@ function validateInitData(initData: string): boolean {
     .map(([k, v]) => `${k}=${v}`)
     .join('\n');
 
-  const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest();
-  const expectedHash = createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+  const enc = new TextEncoder();
+
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw', enc.encode('WebAppData'),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const secretKey = await crypto.subtle.sign('HMAC', keyMaterial, enc.encode(botToken));
+
+  const signingKey = await crypto.subtle.importKey(
+    'raw', secretKey,
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', signingKey, enc.encode(dataCheckString));
+
+  const expectedHash = Array.from(new Uint8Array(signature))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 
   return expectedHash === hash;
 }
 
 export const config = {
-  matcher: ['/onboarding/:path*', '/generate/:path*', '/history/:path*', '/settings/:path*'],
+  matcher: ['/api/user/:path*', '/api/posts/:path*', '/api/generate/:path*'],
 };
