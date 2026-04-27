@@ -36,7 +36,8 @@ Developers ship things constantly but rarely talk about it. Not because they hav
 - Platforms: Twitter/X, LinkedIn, Telegram, Habr, plain text
 - Tones: technical, plain language, personal diary
 - Post history with delete
-- Daily limit per project, monthly limit per account
+- Generation limits: 3 per day per project, 15 per month per account
+- Duplicate repo protection: same repo can only be connected to one project
 
 ## Self-hosting
 

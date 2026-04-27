@@ -76,15 +76,11 @@ function cronMatchesNow(cronExpr: string, now: Date): boolean {
   if (cronDow.includes('/')) {
     const [base, step] = cronDow.split('/').map(Number);
     if (dow !== base) return false;
-    return getISOWeek(now) % step === 0;
+    // Count weeks from a fixed Monday epoch (2024-01-01 was a Monday)
+    const EPOCH = Date.UTC(2024, 0, 1);
+    const weeksSinceEpoch = Math.floor((now.getTime() - EPOCH) / (7 * 24 * 60 * 60 * 1000));
+    return weeksSinceEpoch % step === 0;
   }
 
   return parseInt(cronDow) === dow;
-}
-
-function getISOWeek(date: Date): number {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }

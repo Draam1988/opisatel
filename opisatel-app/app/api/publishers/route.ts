@@ -67,6 +67,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const db = getServiceClient();
   const userId = await getOrCreateUser(db, telegramId);
 
+  // Check duplicate repo for this user
+  const { data: existing } = await db
+    .from('publishers')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('github_repo', (github_repo as string).trim())
+    .eq('is_active', true)
+    .single();
+
+  if (existing) return NextResponse.json({ error: 'Этот репозиторий уже подключён к другому проекту' }, { status: 409 });
+
   // Validate repo access
   const valid = await validateRepo(github_token as string, github_repo as string);
   if (!valid) return NextResponse.json({ error: 'Репозиторий не найден или нет доступа' }, { status: 400 });
