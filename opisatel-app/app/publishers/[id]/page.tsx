@@ -60,6 +60,10 @@ export default function PublisherPage() {
   // Copy state
   const [copied, setCopied] = useState(false);
 
+  // Delete post state
+  const [confirmDeletePost, setConfirmDeletePost] = useState(false);
+  const [deletingPost, setDeletingPost] = useState(false);
+
   useEffect(() => {
     const headers = { 'x-telegram-init-data': getInitData() };
     Promise.all([
@@ -110,6 +114,22 @@ export default function PublisherPage() {
     }
   }
 
+  async function deletePost(postId: string) {
+    setDeletingPost(true);
+    try {
+      await fetch(`/api/publishers/${id}/posts/${postId}`, {
+        method: 'DELETE',
+        headers: { 'x-telegram-init-data': getInitData() },
+      });
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      setView('project');
+      setSelectedPost(null);
+      setConfirmDeletePost(false);
+    } finally {
+      setDeletingPost(false);
+    }
+  }
+
   async function copyToClipboard(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -142,7 +162,7 @@ export default function PublisherPage() {
   if (view === 'post' && selectedPost) {
     return (
       <div className="flex min-h-screen flex-col bg-[var(--tg-theme-bg-color,#fff)] px-4 py-6">
-        <button onClick={() => { setView('project'); setSelectedPost(null); setShowExtraInput(false); setExtraContext(''); }}
+        <button onClick={() => { setView('project'); setSelectedPost(null); setShowExtraInput(false); setExtraContext(''); setConfirmDeletePost(false); }}
           className="mb-4 flex items-center gap-1 text-sm text-[var(--tg-theme-link-color,#3b82f6)]">
           ← Назад к проекту
         </button>
@@ -218,6 +238,37 @@ export default function PublisherPage() {
           )}
 
           {genError && <p className="rounded-xl bg-red-50 px-4 py-3 text-center text-sm text-red-600">{genError}</p>}
+
+          {/* Delete post */}
+          {!confirmDeletePost ? (
+            <button
+              onClick={() => setConfirmDeletePost(true)}
+              className="w-full rounded-xl bg-[var(--tg-theme-secondary-bg-color,#f3f4f6)] py-3 text-base font-medium text-red-500 transition-opacity active:opacity-80"
+            >
+              🗑 Удалить пост
+            </button>
+          ) : (
+            <div className="flex flex-col gap-2 rounded-xl bg-red-50 p-4">
+              <p className="text-center text-sm font-semibold text-red-700">Удалить этот пост?</p>
+              <p className="text-center text-xs text-red-500">Действие необратимо</p>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setConfirmDeletePost(false)}
+                  disabled={deletingPost}
+                  className="flex-1 rounded-xl border border-gray-300 py-2.5 text-sm font-medium text-[var(--tg-theme-hint-color,#6b7280)]"
+                >
+                  Отмена
+                </button>
+                <button
+                  onClick={() => deletePost(selectedPost.id)}
+                  disabled={deletingPost}
+                  className="flex-1 rounded-xl bg-red-500 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {deletingPost ? '...' : 'Удалить'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -263,7 +314,7 @@ export default function PublisherPage() {
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     platform === p.value
                       ? 'bg-[var(--tg-theme-button-color,#3b82f6)] text-white'
-                      : 'bg-white text-[var(--tg-theme-hint-color,#6b7280)]'
+                      : 'bg-[var(--tg-theme-bg-color,#fff)] text-[var(--tg-theme-text-color,#111)]'
                   }`}>
                   {p.label}
                 </button>
@@ -279,7 +330,7 @@ export default function PublisherPage() {
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     tone === t.value
                       ? 'bg-[var(--tg-theme-button-color,#3b82f6)] text-white'
-                      : 'bg-white text-[var(--tg-theme-hint-color,#6b7280)]'
+                      : 'bg-[var(--tg-theme-bg-color,#fff)] text-[var(--tg-theme-text-color,#111)]'
                   }`}>
                   {t.label}
                 </button>
@@ -321,7 +372,7 @@ export default function PublisherPage() {
                 className="flex flex-col gap-1 rounded-xl bg-[var(--tg-theme-secondary-bg-color,#f9fafb)] p-4 text-left transition-opacity active:opacity-80"
               >
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-white px-2 py-0.5 text-xs text-[var(--tg-theme-hint-color,#6b7280)] shadow-sm">
+                  <span className="rounded-full bg-[var(--tg-theme-bg-color,#fff)] px-2 py-0.5 text-xs text-[var(--tg-theme-hint-color,#6b7280)] shadow-sm">
                     {PLATFORM_LABELS[post.platform as Platform] ?? post.platform}
                   </span>
                   <span className="text-xs text-[var(--tg-theme-hint-color,#9ca3af)]">

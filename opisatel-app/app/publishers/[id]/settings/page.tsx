@@ -49,6 +49,7 @@ export default function PublisherSettingsPage() {
   const [authorStyle, setAuthorStyle] = useState('');
   const [schedule, setSchedule] = useState('0 10 * * 1');
   const [cronEnabled, setCronEnabled] = useState(false);
+  const [isSerial, setIsSerial] = useState(false);
 
   useEffect(() => {
     fetch(`/api/publishers/${id}`, {
@@ -62,6 +63,7 @@ export default function PublisherSettingsPage() {
         setTone(data.tone as Tone);
         setAuthorStyle(data.author_style ?? '');
         setCronEnabled(data.is_cron_enabled);
+        setIsSerial(data.is_serial ?? false);
         // Map cron to schedule value
         setSchedule(data.is_cron_enabled ? data.cron_schedule : 'manual');
         setLoading(false);
@@ -84,6 +86,7 @@ export default function PublisherSettingsPage() {
           author_style: authorStyle || null,
           cron_schedule: isManual ? '0 10 * * 1' : schedule,
           is_cron_enabled: !isManual,
+          is_serial: isSerial,
         }),
       });
       const data = await res.json();
@@ -166,6 +169,36 @@ export default function PublisherSettingsPage() {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Serial mode */}
+        <div>
+          <p className="mb-1 text-xs font-semibold text-[var(--tg-theme-hint-color,#6b7280)]">Режим сериала</p>
+          <button
+            type="button"
+            onClick={() => setIsSerial((v) => !v)}
+            className={`w-full rounded-xl border-2 px-4 py-3 text-left transition-colors ${
+              isSerial
+                ? 'border-[var(--tg-theme-button-color,#3b82f6)] bg-[var(--tg-theme-button-color,#3b82f6)]/10'
+                : 'border-transparent bg-[var(--tg-theme-secondary-bg-color,#f3f4f6)]'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className={`text-sm font-medium ${isSerial ? 'text-[var(--tg-theme-button-color,#3b82f6)]' : 'text-[var(--tg-theme-text-color,#111)]'}`}>
+                  📖 Продолжать историю
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--tg-theme-hint-color,#6b7280)]">
+                  {isSerial
+                    ? 'Каждый пост продолжает предыдущий — читатель следит за проектом'
+                    : 'Каждый пост самостоятельный — без отсылок к прошлому'}
+                </p>
+              </div>
+              <div className={`ml-3 h-6 w-10 flex-shrink-0 rounded-full transition-colors ${isSerial ? 'bg-[var(--tg-theme-button-color,#3b82f6)]' : 'bg-[var(--tg-theme-hint-color,#d1d5db)]'}`}>
+                <div className={`mt-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${isSerial ? 'translate-x-4.5 ml-0.5' : 'ml-0.5'}`} />
+              </div>
+            </div>
+          </button>
         </div>
 
         {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-center text-sm text-red-600">{error}</p>}

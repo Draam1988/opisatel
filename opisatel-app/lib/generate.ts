@@ -73,13 +73,14 @@ function buildPrompt(params: {
   tone: Tone;
   postLength: PostLength;
   authorStyle: string | null;
+  isSerial: boolean;
   commits: Array<{ sha: string; message: string; date: string }>;
   devlog: string | null;
   recentPosts: Post[];
   extraContext?: string | null;
   previousContent?: string | null;
 }): { system: string; user: string } {
-  const { platform, tone, postLength, authorStyle, commits, devlog, recentPosts, extraContext, previousContent } = params;
+  const { platform, tone, postLength, authorStyle, isSerial, commits, devlog, recentPosts, extraContext, previousContent } = params;
 
   const system = [
     SYSTEM_BASE,
@@ -106,7 +107,11 @@ function buildPrompt(params: {
     const recent = recentPosts
       .map((p) => `---\n${p.content.slice(0, 300)}`)
       .join('\n');
-    parts.push(`ПРЕДЫДУЩИЕ ПОСТЫ (не повторяй эти темы и формулировки):\n${recent}`);
+    if (isSerial) {
+      parts.push(`ПРЕДЫДУЩИЕ ПОСТЫ (режим сериала — читатель следит за проектом и уже видел эти посты. Продолжай историю: ссылайся на прогресс, показывай развитие, не начинай с нуля. Не повторяй уже сказанное дословно):\n${recent}`);
+    } else {
+      parts.push(`ПРЕДЫДУЩИЕ ПОСТЫ (не повторяй эти темы и формулировки):\n${recent}`);
+    }
   }
 
   if (previousContent) {
@@ -129,6 +134,7 @@ function buildPrompt(params: {
 export type LimitStatus = 'ok' | 'daily_limit' | 'monthly_limit';
 
 export async function checkLimits(userId: string, publisherId?: string): Promise<LimitStatus> {
+  if (process.env.DISABLE_LIMITS === 'true') return 'ok';
   const db = getServiceClient();
   const { data, error } = await db.rpc('check_generation_limits', {
     p_user_id: userId,
@@ -163,6 +169,9 @@ type PublisherRow = {
   tone: string;
   post_length: string;
   author_style: string | null;
+  is_serial: boolean;
+  last_commit_sha: string | null;
+  last_commit_at: string | null;
   users: { id: string; telegram_id: number; is_active: boolean };
 };
 
@@ -176,7 +185,7 @@ export async function generatePostForPublisher(
   // 1. Load publisher + user
   const { data: publisher, error: pubErr } = await db
     .from('publishers')
-    .select('id, name, github_token, github_repo, platform, tone, post_length, author_style, users!inner(id, telegram_id, is_active)')
+    .select('id, name, github_token, github_repo, platform, tone, post_length, author_style, is_serial, last_commit_sha, last_commit_at, users!inner(id, telegram_id, is_active)')
     .eq('id', publisherId)
     .eq('is_active', true)
     .single();
@@ -201,26 +210,31 @@ export async function generatePostForPublisher(
   if (limitStatus === 'monthly_limit') throw new LimitError('Месячный лимит исчерпан');
 
   // 3. Determine period
-  const { data: lastPostRow } = await db
-    .from('posts')
-    .select('created_at, content, source_commits')
-    .eq('publisher_id', publisherId)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .single();
+  // For regeneration: load last post to reuse its commits
+  const { data: lastPostRow } = regenerate
+    ? await db
+        .from('posts')
+        .select('content, source_commits')
+        .eq('publisher_id', publisherId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .single()
+    : { data: null };
 
   let since: Date;
   let previousContent: string | null = null;
   let fixedCommits: Array<{ sha: string; message: string; date: string }> | null = null;
 
   if (regenerate && lastPostRow) {
-    // Reuse same commits, find new angle
+    // Reuse the exact same commits from the last post, find new angle
     previousContent = lastPostRow.content as string;
     fixedCommits = lastPostRow.source_commits as Array<{ sha: string; message: string; date: string }>;
-    since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // wide window for context
+    since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // wide window for devlog context only
   } else {
-    since = lastPostRow?.created_at
-      ? new Date(lastPostRow.created_at as string)
+    // Smart commits: use last processed commit date, not post creation date
+    // This prevents regenerated posts from shifting the "since" window
+    since = pub.last_commit_at
+      ? new Date(pub.last_commit_at)
       : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   }
 
@@ -246,6 +260,7 @@ export async function generatePostForPublisher(
   // 6. Build prompt and generate
   const { system, user: userPrompt } = buildPrompt({
     platform, tone, postLength, authorStyle,
+    isSerial: pub.is_serial ?? false,
     commits, devlog, recentPosts,
     extraContext: extraContext ?? null,
     previousContent,
@@ -281,6 +296,19 @@ export async function generatePostForPublisher(
 
   // 8. Log usage
   await logUsage(db, userId, publisherId, completion.model, completion.tokens_used, completion.cost_usd, 'success', null);
+
+  // 8b. Update last processed commit marker (only for fresh generation, not regeneration)
+  if (!regenerate && commits.length > 0) {
+    // commits are ordered newest-first from GitHub API
+    const latestCommit = commits[0];
+    await db
+      .from('publishers')
+      .update({
+        last_commit_sha: latestCommit.sha,
+        last_commit_at: latestCommit.date,
+      })
+      .eq('id', publisherId);
+  }
 
   // 9. Send Telegram notification
   if (sendTelegram) {

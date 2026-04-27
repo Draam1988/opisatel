@@ -62,6 +62,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if (body.post_length !== undefined) update.post_length = body.post_length as PostLength;
   if (body.author_style !== undefined) update.author_style = body.author_style;
   if (body.is_cron_enabled !== undefined) update.is_cron_enabled = body.is_cron_enabled as boolean;
+  if (body.is_serial !== undefined) update.is_serial = body.is_serial as boolean;
 
   if (body.cron_schedule !== undefined) {
     const isManual = body.cron_schedule === 'manual';

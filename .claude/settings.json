@@ -23,6 +23,18 @@
           }
         ]
       }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/session-end.py",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

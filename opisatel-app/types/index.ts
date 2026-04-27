@@ -17,6 +17,7 @@ export interface Publisher {
   cron_schedule: string;
   is_cron_enabled: boolean;
   author_style: string | null;
+  is_serial: boolean;
   is_active: boolean;
   created_at: string;
 }
